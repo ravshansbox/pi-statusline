@@ -191,17 +191,18 @@ function writeSession(
   writeFileSync(file, lines.map((line) => JSON.stringify(line)).join('\n') + '\n');
 }
 
-type Complete = (
+type StreamSimpleOptions = { signal: AbortSignal; maxTokens?: number; reasoning?: string };
+type StreamSimple = (
   model: unknown,
   context: unknown,
-  options: { signal: AbortSignal },
+  options: StreamSimpleOptions,
 ) => Promise<unknown>;
 
 async function startEditor(
   cwd: string,
   sessionName?: string,
   sessionDir = defaultSessionDir(cwd),
-  options: { branch?: unknown[]; complete?: Complete } = {},
+  options: { branch?: unknown[]; streamSimple?: StreamSimple } = {},
 ) {
   const { handlers, commands } = fakePi(sessionName);
   const submitted: string[] = [];
@@ -223,7 +224,12 @@ async function startEditor(
       getSessionDir: () => sessionDir,
     },
     model: { id: 'claude-opus', provider: 'anthropic' },
-    modelRegistry: { complete: options.complete ?? (async () => ({ content: [] })) },
+    modelRegistry: {
+      streamSimple: (model: unknown, context: unknown, streamOptions: StreamSimpleOptions) => ({
+        result: () =>
+          (options.streamSimple ?? (async () => ({ content: [] })))(model, context, streamOptions),
+      }),
+    },
     getContextUsage: () => undefined,
     ui: {
       theme: { fg: themed },
@@ -848,7 +854,7 @@ function assistantEntry(text: string) {
   };
 }
 
-function predicting(text: string, requests: unknown[] = []): Complete {
+function predicting(text: string, requests: unknown[] = []): StreamSimple {
   return async (_model, context) => {
     requests.push(context);
     return { content: [{ type: 'text', text }], stopReason: 'stop' };
@@ -864,7 +870,7 @@ test('shows the predicted next prompt dimmed in the empty editor with the cursor
   const requests: unknown[] = [];
   const { editor, handlers, ctx } = await startEditor('/work/predict-show', undefined, undefined, {
     branch: [userEntry('add a test'), assistantEntry('Added the test.')],
-    complete: predicting('run the tests', requests),
+    streamSimple: predicting('run the tests', requests),
   });
   await settle(handlers, ctx);
   const line = editor.render(80)[1] ?? '';
@@ -876,11 +882,73 @@ test('shows the predicted next prompt dimmed in the empty editor with the cursor
   assert.match(request, /Added the test\./);
 });
 
+test('statusline asks for a bounded prediction without an explicit reasoning level when the agent settles', async () => {
+  let options: StreamSimpleOptions | undefined;
+  const { handlers, ctx } = await startEditor('/work/predict-options', undefined, undefined, {
+    streamSimple: async (_model, _context, received) => {
+      options = received;
+      return { content: [{ type: 'text', text: 'run the tests' }], stopReason: 'stop' };
+    },
+  });
+  await settle(handlers, ctx);
+  assert.equal(options?.maxTokens, 512);
+  assert.equal(options?.reasoning, undefined);
+  assert.ok(options?.signal instanceof AbortSignal);
+});
+
+test('statusline logs the prediction error and shows no offer when the request errors', async () => {
+  const reported: unknown[][] = [];
+  const original = console.error;
+  console.error = (...args: unknown[]) => {
+    reported.push(args);
+  };
+  try {
+    const { editor, handlers, ctx } = await startEditor(
+      '/work/predict-error',
+      undefined,
+      undefined,
+      {
+        streamSimple: async () => ({
+          content: [],
+          stopReason: 'error',
+          errorMessage: 'provider failed',
+        }),
+      },
+    );
+    await settle(handlers, ctx);
+    assert.ok(editor.render(80).every((line) => !line.includes('run the tests')));
+    assert.equal(reported.length, 1);
+    assert.match(reported[0]?.join(' ') ?? '', /provider failed/);
+  } finally {
+    console.error = original;
+  }
+});
+
+test('statusline logs a thrown prediction error when the agent settles', async () => {
+  const reported: unknown[][] = [];
+  const original = console.error;
+  console.error = (...args: unknown[]) => {
+    reported.push(args);
+  };
+  try {
+    const { handlers, ctx } = await startEditor('/work/predict-throws', undefined, undefined, {
+      streamSimple: async () => {
+        throw new Error('network down');
+      },
+    });
+    await settle(handlers, ctx);
+    assert.equal(reported.length, 1);
+    assert.match(reported[0]?.join(' ') ?? '', /network down/);
+  } finally {
+    console.error = original;
+  }
+});
+
 test('sends only the last five user prompts with the prediction request', async () => {
   const requests: unknown[] = [];
   const { handlers, ctx } = await startEditor('/work/predict-recent', undefined, undefined, {
     branch: ['one', 'two', 'three', 'four', 'five', 'six'].map(userEntry),
-    complete: predicting('seven', requests),
+    streamSimple: predicting('seven', requests),
   });
   await settle(handlers, ctx);
   const request = JSON.stringify(requests[0]);
@@ -894,7 +962,7 @@ test('accepts the predicted prompt with tab and submits it with enter', async ()
     '/work/predict-accept',
     undefined,
     undefined,
-    { complete: predicting('run the tests') },
+    { streamSimple: predicting('run the tests') },
   );
   await settle(handlers, ctx);
   editor.handleInput('\t');
@@ -907,7 +975,7 @@ test('cuts long prompts and keeps the end of a long reply in the prediction requ
   const requests: unknown[] = [];
   const { handlers, ctx } = await startEditor('/work/predict-long', undefined, undefined, {
     branch: [userEntry(`${'p'.repeat(500)}CUT`), assistantEntry(`OLD${'r'.repeat(2000)}`)],
-    complete: predicting('run the tests', requests),
+    streamSimple: predicting('run the tests', requests),
   });
   await settle(handlers, ctx);
   const request = JSON.stringify(requests[0]);
@@ -923,7 +991,7 @@ test('dismisses the predicted prompt when typing', async () => {
     undefined,
     undefined,
     {
-      complete: predicting('run the tests'),
+      streamSimple: predicting('run the tests'),
     },
   );
   await settle(handlers, ctx);
@@ -938,7 +1006,7 @@ test('drops a prediction that arrives after typing starts', async () => {
   let finish: (value: unknown) => void = () => {};
   let signal: AbortSignal | undefined;
   const { editor, handlers, ctx } = await startEditor('/work/predict-late', undefined, undefined, {
-    complete: (_model, _context, options) => {
+    streamSimple: (_model, _context, options) => {
       signal = options.signal;
       return new Promise((resolve) => {
         finish = resolve;
@@ -956,7 +1024,7 @@ test('drops a prediction that arrives after typing starts', async () => {
 test('does not predict after an aborted run', async () => {
   const requests: unknown[] = [];
   const { handlers, ctx } = await startEditor('/work/predict-aborted', undefined, undefined, {
-    complete: predicting('run the tests', requests),
+    streamSimple: predicting('run the tests', requests),
   });
   await settle(handlers, ctx, true);
   assert.equal(requests.length, 0);
@@ -965,7 +1033,7 @@ test('does not predict after an aborted run', async () => {
 test('cancels a running prediction when a new session starts', async () => {
   let signal: AbortSignal | undefined;
   const { handlers, ctx } = await startEditor('/work/predict-switch', undefined, undefined, {
-    complete: (_model, _context, options) => {
+    streamSimple: (_model, _context, options) => {
       signal = options.signal;
       return new Promise(() => {});
     },
@@ -978,7 +1046,7 @@ test('cancels a running prediction when a new session starts', async () => {
 test('cancels a running prediction when the session shuts down', async () => {
   let signal: AbortSignal | undefined;
   const { handlers, ctx } = await startEditor('/work/predict-shutdown', undefined, undefined, {
-    complete: (_model, _context, options) => {
+    streamSimple: (_model, _context, options) => {
       signal = options.signal;
       return new Promise(() => {});
     },
@@ -991,7 +1059,7 @@ test('cancels a running prediction when the session shuts down', async () => {
 test('turns prediction off and on with /predict and remembers it', async () => {
   const requests: unknown[] = [];
   const first = await startEditor('/work/predict-toggle', undefined, undefined, {
-    complete: predicting('run the tests', requests),
+    streamSimple: predicting('run the tests', requests),
   });
   await first.commands.get('predict')?.handler('', first.ctx);
   assert.deepEqual(first.notifications, ['Prompt prediction off']);
@@ -999,7 +1067,7 @@ test('turns prediction off and on with /predict and remembers it', async () => {
   assert.equal(requests.length, 0);
 
   const second = await startEditor('/work/predict-toggle', undefined, undefined, {
-    complete: predicting('run the tests', requests),
+    streamSimple: predicting('run the tests', requests),
   });
   await settle(second.handlers, second.ctx);
   assert.equal(requests.length, 0);
@@ -1015,7 +1083,7 @@ test('keeps prediction on when the settings file is not an object', async () => 
   try {
     const requests: unknown[] = [];
     const { handlers, ctx } = await startEditor('/work/predict-null', undefined, undefined, {
-      complete: predicting('run the tests', requests),
+      streamSimple: predicting('run the tests', requests),
     });
     await settle(handlers, ctx);
     assert.equal(requests.length, 1);
@@ -1033,7 +1101,7 @@ test('turns prediction off with /predict and warns when the setting cannot be sa
       '/work/predict-unsaved',
       undefined,
       undefined,
-      { complete: predicting('run the tests', requests) },
+      { streamSimple: predicting('run the tests', requests) },
     );
     await commands.get('predict')?.handler('', ctx);
     assert.deepEqual(notifications, ['Prompt prediction off, but the setting could not be saved']);
@@ -1046,7 +1114,7 @@ test('turns prediction off with /predict and warns when the setting cannot be sa
 
 test('does not hold up the agent while predicting', async () => {
   const { handlers, ctx } = await startEditor('/work/predict-background', undefined, undefined, {
-    complete: () => new Promise(() => {}),
+    streamSimple: () => new Promise(() => {}),
   });
   const result = await Promise.race([
     Promise.resolve(

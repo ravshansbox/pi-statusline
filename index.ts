@@ -402,27 +402,33 @@ async function predictNextPrompt(ctx: ExtensionContext, signal: AbortSignal): Pr
     .slice(-5)
     .map((prompt) => `- ${prompt.slice(0, 500)}`)
     .join('\n');
-  const response = await ctx.modelRegistry.complete(
-    ctx.model,
-    {
-      systemPrompt:
-        "Predict the next prompt the user will send to their coding agent. Reply with only that prompt, on one line, in the user's style. Reply with nothing if you cannot tell.",
-      messages: [
-        {
-          role: 'user',
-          content: [
-            {
-              type: 'text',
-              text: `Recent user prompts:\n${recent}\n\nLast assistant reply:\n${reply.slice(-2000)}`,
-            },
-          ],
-          timestamp: Date.now(),
-        },
-      ],
-    },
-    { signal },
-  );
-  if (response.stopReason === 'aborted' || response.stopReason === 'error') return '';
+  const response = await ctx.modelRegistry
+    .streamSimple(
+      ctx.model,
+      {
+        systemPrompt:
+          "Predict the next prompt the user will send to their coding agent. Reply with only that prompt, on one line, in the user's style. Reply with nothing if you cannot tell.",
+        messages: [
+          {
+            role: 'user',
+            content: [
+              {
+                type: 'text',
+                text: `Recent user prompts:\n${recent}\n\nLast assistant reply:\n${reply.slice(-2000)}`,
+              },
+            ],
+            timestamp: Date.now(),
+          },
+        ],
+      },
+      { signal, maxTokens: 512 },
+    )
+    .result();
+  if (response.stopReason === 'aborted') return '';
+  if (response.stopReason === 'error') {
+    console.error('pi-statusline: prompt prediction failed', response.errorMessage ?? '');
+    return '';
+  }
   return extractText(response.content).replace(/\s+/g, ' ').trim();
 }
 
@@ -459,7 +465,10 @@ export default function (pi: ExtensionAPI) {
     const controller = new AbortController();
     prediction = controller;
     void predictNextPrompt(ctx, controller.signal)
-      .catch(() => '')
+      .catch((error: unknown) => {
+        console.error('pi-statusline: prompt prediction failed', error);
+        return '';
+      })
       .then((text) => {
         if (controller.signal.aborted || editor.getText() || !text) return;
         editor.setSuggestion(text);
