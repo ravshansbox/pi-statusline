@@ -191,7 +191,12 @@ function writeSession(
   writeFileSync(file, lines.map((line) => JSON.stringify(line)).join('\n') + '\n');
 }
 
-type StreamSimpleOptions = { signal: AbortSignal; maxTokens?: number; reasoning?: string };
+type StreamSimpleOptions = {
+  signal: AbortSignal;
+  maxTokens?: number;
+  reasoning?: string;
+  sessionId?: string;
+};
 type StreamSimple = (
   model: unknown,
   context: unknown,
@@ -222,6 +227,7 @@ async function startEditor(
       getBranch: () => options.branch ?? [],
       getCwd: () => cwd,
       getSessionDir: () => sessionDir,
+      getSessionId: () => 'test-session',
     },
     model: { id: 'claude-opus', provider: 'anthropic' },
     modelRegistry: {
@@ -894,6 +900,7 @@ test('statusline asks for a bounded prediction without an explicit reasoning lev
   assert.equal(options?.maxTokens, 512);
   assert.equal(options?.reasoning, undefined);
   assert.ok(options?.signal instanceof AbortSignal);
+  assert.equal(options?.sessionId, 'test-session');
 });
 
 test('statusline logs the prediction error and shows no offer when the request errors', async () => {

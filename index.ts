@@ -421,7 +421,7 @@ async function predictNextPrompt(ctx: ExtensionContext, signal: AbortSignal): Pr
           },
         ],
       },
-      { signal, maxTokens: 512 },
+      { signal, maxTokens: 512, sessionId: ctx.sessionManager.getSessionId() },
     )
     .result();
   if (response.stopReason === 'aborted') return '';
