@@ -1,8 +1,6 @@
-import { readFile, writeFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { basename } from 'node:path';
 import {
   CustomEditor,
-  getAgentDir,
   getSelectListTheme,
   type ExtensionAPI,
   type ExtensionContext,
@@ -14,7 +12,6 @@ import {
   decodeKittyPrintable,
   fuzzyFilter,
   matchesKey,
-  renderFakeCursor,
   SelectList,
   stripTerminalSequences,
   type SelectListTheme,
@@ -24,13 +21,7 @@ import {
   visibleWidth,
 } from '@earendil-works/pi-tui';
 import { Type } from 'typebox';
-import {
-  type HistoryScope,
-  extractText,
-  isSkillBlock,
-  loadPromptHistory,
-  type TimedPrompt,
-} from './history.ts';
+import { type HistoryScope, isSkillBlock, loadPromptHistory, type TimedPrompt } from './history.ts';
 
 type Usage = {
   input: number;
@@ -96,19 +87,6 @@ class HistoryEditor extends CustomEditor {
   onPromptSent?: (text: string) => void;
   getSessionName?: () => string | undefined;
   dimColor?: (text: string) => string;
-  onInput?: () => void;
-  private suggestion = '';
-
-  setSuggestion(text: string): void {
-    this.suggestion = text;
-    this.tui.requestRender();
-  }
-
-  clearSuggestion(): void {
-    if (!this.suggestion) return;
-    this.suggestion = '';
-    this.tui.requestRender();
-  }
 
   override setWorkingStatusIndicator(
     indicator: Parameters<CustomEditor['setWorkingStatusIndicator']>[0],
@@ -134,27 +112,10 @@ class HistoryEditor extends CustomEditor {
       this.borderColor = this.dimColor;
     }
     try {
-      const lines = super.render(width);
-      if (this.suggestion && !this.getText() && lines[1] !== undefined) {
-        lines[1] = this.renderSuggestion(lines[1], width);
-      }
-      return lines;
+      return super.render(width);
     } finally {
       this.borderColor = assigned;
     }
-  }
-
-  private renderSuggestion(line: string, width: number): string {
-    const cursor = line.indexOf(renderFakeCursor(' '));
-    if (cursor < 0) return line;
-    const start = line.slice(0, cursor);
-    const room = width - visibleWidth(start);
-    if (room < 1) return line;
-    const ghost = truncateToWidth(this.suggestion, room, '\u2026');
-    const [first = '', ...rest] = Array.from(ghost);
-    const dim = this.dimColor ?? ((text: string) => text);
-    const padding = ' '.repeat(room - visibleWidth(ghost));
-    return start + renderFakeCursor(dim(first)) + dim(rest.join('')) + padding;
   }
 
   protected override renderTopBorder(width: number, hiddenLineCount: number): string {
@@ -192,13 +153,6 @@ class HistoryEditor extends CustomEditor {
   }
 
   override handleInput(data: string): void {
-    this.onInput?.();
-    const suggestion = this.suggestion;
-    this.clearSuggestion();
-    if (suggestion && !this.getText() && matchesKey(data, 'tab')) {
-      this.setText(suggestion);
-      return;
-    }
     if (matchesKey(data, 'ctrl+r')) {
       this.onReverseSearch?.();
       return;
@@ -365,123 +319,11 @@ async function openReverseSearch(
   if (result) ctx.ui.setEditorText(result);
 }
 
-const settingsPath = () => join(getAgentDir(), 'pi-statusline.json');
-
-type Settings = { predict?: boolean };
-
-async function loadSettings(): Promise<Settings> {
-  try {
-    const settings: unknown = JSON.parse(await readFile(settingsPath(), 'utf8'));
-    if (typeof settings !== 'object' || settings === null || Array.isArray(settings)) return {};
-    return settings as Settings;
-  } catch {
-    return {};
-  }
-}
-
-async function saveSettings(change: { predict: boolean }) {
-  const settings = { ...(await loadSettings()), ...change };
-  await writeFile(settingsPath(), JSON.stringify(settings, null, 2) + '\n');
-}
-
-async function predictNextPrompt(ctx: ExtensionContext, signal: AbortSignal): Promise<string> {
-  if (!ctx.model) return '';
-  const prompts: string[] = [];
-  let reply = '';
-  for (const entry of ctx.sessionManager.getBranch()) {
-    if (entry.type !== 'message') continue;
-    const message = entry.message;
-    if (message.role === 'user') {
-      prompts.push(extractText(message.content).trim());
-      reply = '';
-    } else if (message.role === 'assistant') {
-      reply = extractText(message.content).trim() || reply;
-    }
-  }
-  const recent = prompts
-    .slice(-5)
-    .map((prompt) => `- ${prompt.slice(0, 500)}`)
-    .join('\n');
-  const response = await ctx.modelRegistry
-    .streamSimple(
-      ctx.model,
-      {
-        systemPrompt:
-          "Predict the next prompt the user will send to their coding agent. Reply with only that prompt, on one line, in the user's style. Reply with nothing if you cannot tell.",
-        messages: [
-          {
-            role: 'user',
-            content: [
-              {
-                type: 'text',
-                text: `Recent user prompts:\n${recent}\n\nLast assistant reply:\n${reply.slice(-2000)}`,
-              },
-            ],
-            timestamp: Date.now(),
-          },
-        ],
-      },
-      { signal, maxTokens: 512, sessionId: ctx.sessionManager.getSessionId() },
-    )
-    .result();
-  if (response.stopReason === 'aborted') return '';
-  if (response.stopReason === 'error') {
-    console.error('pi-statusline: prompt prediction failed', response.errorMessage ?? '');
-    return '';
-  }
-  return extractText(response.content).replace(/\s+/g, ' ').trim();
-}
-
 export default function (pi: ExtensionAPI) {
   const sessionPrompts: TimedPrompt[] = [];
   let toolRegistered = false;
-  let predict = true;
-  let prediction: AbortController | undefined;
-  let activeEditor: HistoryEditor | undefined;
-
-  pi.registerCommand('predict', {
-    description: 'Turn next prompt prediction on or off',
-    handler: async (_args, ctx) => {
-      predict = !predict;
-      if (!predict) {
-        prediction?.abort();
-        activeEditor?.clearSuggestion();
-      }
-      const state = `Prompt prediction ${predict ? 'on' : 'off'}`;
-      try {
-        await saveSettings({ predict });
-      } catch {
-        ctx.ui.notify(`${state}, but the setting could not be saved`, 'warning');
-        return;
-      }
-      ctx.ui.notify(state, 'info');
-    },
-  });
-
-  pi.on('agent_settled', (event, ctx) => {
-    const editor = activeEditor;
-    if (event.aborted || !predict || !editor || editor.getText()) return;
-    prediction?.abort();
-    const controller = new AbortController();
-    prediction = controller;
-    void predictNextPrompt(ctx, controller.signal)
-      .catch((error: unknown) => {
-        console.error('pi-statusline: prompt prediction failed', error);
-        return '';
-      })
-      .then((text) => {
-        if (controller.signal.aborted || editor.getText() || !text) return;
-        editor.setSuggestion(text);
-      });
-  });
-
-  pi.on('session_shutdown', () => {
-    prediction?.abort();
-  });
 
   pi.on('session_start', async (_event, ctx) => {
-    prediction?.abort();
-    activeEditor = undefined;
     if (!ctx.hasUI) return;
     if (!toolRegistered) {
       toolRegistered = true;
@@ -581,7 +423,6 @@ export default function (pi: ExtensionAPI) {
       };
     });
 
-    predict = (await loadSettings()).predict !== false;
     sessionPrompts.length = 0;
     const prompts = await loadPromptHistory(
       ctx.sessionManager.getCwd(),
@@ -600,8 +441,6 @@ export default function (pi: ExtensionAPI) {
           const reason = error instanceof Error ? error.message : String(error);
           ctx.ui.notify(`Could not open reverse search: ${reason}`, 'error');
         });
-      editor.onInput = () => prediction?.abort();
-      activeEditor = editor;
       return editor;
     });
   });
