@@ -35,8 +35,8 @@ Do not use this with `@ravshansbox/pi-prompt-history`; only one extension can re
 ## Development
 
 ```bash
-npm install
-npm run check
+pnpm install
+pnpm run check
 ```
 
 ## Releases
