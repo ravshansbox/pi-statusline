@@ -410,7 +410,7 @@ test('filters reverse search by characters typed as Kitty key codes', async () =
 });
 
 test('a user filters reverse search by shifted characters typed as xterm modifyOtherKeys codes', async () => {
-  writeSession('/work/modify-other-keys', ['fix README', 'run tests']);
+  writeSession('/work/modify-other-keys', ['fix README', 'deploy app']);
   const { editor, getSearch, editorTextSet } = await startEditor('/work/modify-other-keys');
   editor.handleInput('\x12');
   const search = getSearch();
