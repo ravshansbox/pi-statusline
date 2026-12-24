@@ -9,7 +9,7 @@ import {
 import {
   type Component,
   Container,
-  decodeKittyPrintable,
+  decodePrintableKey,
   fuzzyFilter,
   matchesKey,
   SelectList,
@@ -275,7 +275,7 @@ class ReverseSearch implements Component {
       this.query = Array.from(this.query).slice(0, -1).join('');
       this.refresh();
     } else {
-      const typed = decodeKittyPrintable(data) ?? data;
+      const typed = decodePrintableKey(data) ?? data;
       if (!typed || /\p{Cc}/u.test(typed)) return;
       this.query += typed;
       this.refresh();

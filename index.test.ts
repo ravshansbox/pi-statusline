@@ -409,6 +409,18 @@ test('filters reverse search by characters typed as Kitty key codes', async () =
   assert.equal(await editorTextSet, 'run tests');
 });
 
+test('a user filters reverse search by shifted characters typed as xterm modifyOtherKeys codes', async () => {
+  writeSession('/work/modify-other-keys', ['fix README', 'run tests']);
+  const { editor, getSearch, editorTextSet } = await startEditor('/work/modify-other-keys');
+  editor.handleInput('\x12');
+  const search = getSearch();
+  assert.ok(search);
+  search.handleInput('\x1b[27;2;82~');
+  assert.match(stripTerminalSequences(search.render(80).join('\n')), /reverse-search: R/);
+  search.handleInput('\r');
+  assert.equal(await editorTextSet, 'fix README');
+});
+
 test('reports an error when reverse search cannot open', async () => {
   const { editor, ctx, notifications } = await startEditor('/work/search-error');
   (ctx.ui as { custom: unknown }).custom = () => Promise.reject(new Error('no UI'));
