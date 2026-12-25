@@ -575,22 +575,22 @@ test('shortens the session name when the border is narrow', async () => {
   assert.equal(visibleWidth(top), 24);
 });
 
-test('shows the directory name, git branch, provider, provider, model and thinking level', () => {
+test('shows the directory name, git branch, provider, model and thinking level', () => {
   assert.equal(
     render({ branch: 'main' })[0],
-    'project • main • anthropic/claude-opus:high • 25%/200k',
+    'project • main • anthropic claude-opus high • 25%/200k',
   );
 });
 
 test('shows off when thinking is off', () => {
   assert.equal(
     render({ thinkingLevel: 'off' })[0],
-    'project • anthropic/claude-opus:off • 25%/200k',
+    'project • anthropic claude-opus off • 25%/200k',
   );
 });
 
 test('leaves out the git branch outside a repository', () => {
-  assert.equal(render({})[0], 'project • anthropic/claude-opus:high • 25%/200k');
+  assert.equal(render({})[0], 'project • anthropic claude-opus high • 25%/200k');
 });
 
 test('shows cache usage and context without input or output tokens', () => {
@@ -602,7 +602,7 @@ test('shows cache usage and context without input or output tokens', () => {
       },
     ],
   })[0];
-  assert.equal(line, 'project • anthropic/claude-opus:high • 25%/200k • R26k W7k CH79%');
+  assert.equal(line, 'project • anthropic claude-opus high • 25%/200k • R26k W7k CH79%');
 });
 
 test('hides cache hit rate when it rounds to 80% or above', () => {
@@ -614,14 +614,14 @@ test('hides cache hit rate when it rounds to 80% or above', () => {
       },
     ],
   })[0];
-  assert.equal(line, 'project • anthropic/claude-opus:high • 25%/200k • R8k W2k');
+  assert.equal(line, 'project • anthropic claude-opus high • 25%/200k • R8k W2k');
 });
 
 test('takes the cache hit rate from the current branch and totals from all branches', () => {
   const here = { type: 'message', message: { role: 'assistant', usage: usage(50, 0, 50) } };
   const elsewhere = { type: 'message', message: { role: 'assistant', usage: usage(10, 0, 90) } };
   const line = render({ entries: [here, elsewhere], branchEntries: [here] })[0];
-  assert.equal(line, 'project • anthropic/claude-opus:high • 25%/200k • R140 CH50%');
+  assert.equal(line, 'project • anthropic claude-opus high • 25%/200k • R140 CH50%');
 });
 
 test('updates cache usage only when the session changes', () => {
@@ -644,11 +644,11 @@ test('updates cache usage only when the session changes', () => {
       rerender = r;
     },
   });
-  assert.equal(rerender()[0], 'project • anthropic/claude-opus:high • 25%/200k • R8');
+  assert.equal(rerender()[0], 'project • anthropic claude-opus high • 25%/200k • R8');
   assert.equal(reads, 1);
   entries.push({ type: 'message', message: { role: 'assistant', usage: usage(0, 0, 2) } });
   leaf = 'b';
-  assert.equal(rerender()[0], 'project • anthropic/claude-opus:high • 25%/200k • R10');
+  assert.equal(rerender()[0], 'project • anthropic claude-opus high • 25%/200k • R10');
   assert.equal(reads, 2);
 });
 
@@ -658,7 +658,7 @@ test('shows extension statuses sorted by key at the end of the line', () => {
     ['a', 'first\nline'],
   ]);
   assert.deepEqual(render({ statuses }), [
-    'project • anthropic/claude-opus:high • 25%/200k • first line • second',
+    'project • anthropic claude-opus high • 25%/200k • first line • second',
   ]);
 });
 
@@ -675,7 +675,7 @@ test('skips extension statuses that are empty or only whitespace', () => {
   ]);
   assert.deepEqual(render({ statuses }), render({ statuses: withoutEmpty }));
   assert.deepEqual(render({ statuses }), [
-    'project • anthropic/claude-opus:high • 25%/200k • first • second',
+    'project • anthropic claude-opus high • 25%/200k • first • second',
   ]);
 });
 
@@ -685,12 +685,12 @@ test('wraps parts onto the next line when the line does not fit', () => {
     ['b', 'second'],
   ]);
   assert.deepEqual(render({ statuses, width: 40 }), [
-    'project • anthropic/claude-opus:high',
+    'project • anthropic claude-opus high',
     '25%/200k • quota 42% • second',
   ]);
   assert.deepEqual(render({ statuses, width: 26 }), [
     'project',
-    'anthropic/claude-opus:high',
+    'anthropic claude-opus high',
     '25%/200k • quota 42%',
     'second',
   ]);
@@ -723,7 +723,7 @@ test('shows high context usage in dim', () => {
     else colours.push(...[...part].map(() => colour));
   }
   const plain = line.replace(/<\w+>|<\/>/g, '');
-  assert.equal(plain, 'project • anthropic/claude-opus:high • 95%/200k • R8');
+  assert.equal(plain, 'project • anthropic claude-opus high • 95%/200k • R8');
   assert.equal(colours[plain.indexOf('95%')], 'dim');
   assert.equal(colours[plain.indexOf('R8')], 'dim');
 });

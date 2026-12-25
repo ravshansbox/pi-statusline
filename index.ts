@@ -368,13 +368,13 @@ export default function (pi: ExtensionAPI) {
           const contextWindow = contextUsage?.contextWindow ?? model?.contextWindow ?? 0;
           const contextPercent = contextUsage?.percent?.toFixed(0) ?? '?';
 
-          const modelName = model ? `${model.provider}/${model.id}` : 'no-model';
+          const modelName = model ? `${model.provider} ${model.id}` : 'no-model';
           const dim = (text: string) => theme.fg('dim', text);
           const topParts = [dim(basename(ctx.sessionManager.getCwd()))];
           const branch = footerData.getGitBranch();
           if (branch) topParts.push(dim(branch));
           topParts.push(
-            dim(model?.reasoning ? `${modelName}:${ctx.thinkingLevel || 'off'}` : modelName),
+            dim(model?.reasoning ? `${modelName} ${ctx.thinkingLevel || 'off'}` : modelName),
           );
           const contextDisplay =
             contextPercent === '?'
