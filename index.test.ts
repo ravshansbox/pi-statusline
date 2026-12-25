@@ -685,10 +685,10 @@ test('wraps parts onto the next line when the line does not fit', () => {
     ['b', 'second'],
   ]);
   assert.deepEqual(render({ statuses, width: 40 }), [
-    'project • anthropic/claude-opus:high • 25%/200k',
-    'quota 42% • second',
+    'project • anthropic/claude-opus:high',
+    '25%/200k • quota 42% • second',
   ]);
-  assert.deepEqual(render({ statuses, width: 20 }), [
+  assert.deepEqual(render({ statuses, width: 26 }), [
     'project',
     'anthropic/claude-opus:high',
     '25%/200k • quota 42%',
