@@ -368,7 +368,7 @@ export default function (pi: ExtensionAPI) {
           const contextWindow = contextUsage?.contextWindow ?? model?.contextWindow ?? 0;
           const contextPercent = contextUsage?.percent?.toFixed(0) ?? '?';
 
-          const modelName = model?.id || 'no-model';
+          const modelName = model ? `${model.provider}/${model.id}` : 'no-model';
           const dim = (text: string) => theme.fg('dim', text);
           const topParts = [dim(basename(ctx.sessionManager.getCwd()))];
           const branch = footerData.getGitBranch();
