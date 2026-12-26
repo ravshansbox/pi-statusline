@@ -679,7 +679,7 @@ test('skips extension statuses that are empty or only whitespace', () => {
   ]);
 });
 
-test('wraps parts onto the next line when the line does not fit', () => {
+test('user with a narrow terminal sees the statusline filled word by word', () => {
   const statuses = new Map([
     ['a', 'quota 42%'],
     ['b', 'second'],
@@ -689,18 +689,33 @@ test('wraps parts onto the next line when the line does not fit', () => {
     '25%/200k • quota 42% • second',
   ]);
   assert.deepEqual(render({ statuses, width: 26 }), [
-    'project',
-    'anthropic claude-opus high',
+    'project • anthropic',
+    'claude-opus high',
     '25%/200k • quota 42%',
     'second',
   ]);
+});
+
+test('user with a terminal narrower than a word sees that word cut short', () => {
+  const statuses = new Map([['a', 'quota 42%']]);
   assert.deepEqual(render({ statuses, width: 8 }).map(stripTerminalSequences), [
     'project',
     'anthr...',
+    'claud...',
+    'high',
     '25%/200k',
-    'quota...',
-    'second',
+    'quota',
+    '42%',
   ]);
+});
+
+test('user sees a coloured status keep its colour on every line it wraps to', () => {
+  const statuses = new Map([['a', '\x1b[31mbuild is failing\x1b[39m']]);
+  const lines = render({ statuses, width: 10 });
+  for (const word of ['build is', 'failing']) {
+    const line = lines.find((candidate) => stripTerminalSequences(candidate) === word);
+    assert.ok(line?.startsWith('\x1b[31m'), JSON.stringify(lines));
+  }
 });
 
 test('shows high context usage in dim', () => {

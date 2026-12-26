@@ -19,6 +19,7 @@ import {
   truncateToWidth,
   type TUI,
   visibleWidth,
+  wrapTextWithAnsi,
 } from '@earendil-works/pi-tui';
 import { Type } from 'typebox';
 import { type HistoryScope, isSkillBlock, loadPromptHistory, type TimedPrompt } from './history.ts';
@@ -35,6 +36,12 @@ function sanitizeStatusText(text: string): string {
     .replace(/[\r\n\t]/g, ' ')
     .replace(/ +/g, ' ')
     .trim();
+}
+
+function splitWords(text: string): string[] {
+  return wrapTextWithAnsi(text.replaceAll(' ', '\n'), Number.MAX_SAFE_INTEGER).filter(
+    (word) => visibleWidth(word) > 0,
+  );
 }
 
 function formatTokens(count: number): string {
@@ -409,13 +416,16 @@ export default function (pi: ExtensionAPI) {
           const lines: string[] = [];
           let line = '';
           for (const part of [...topParts, ...statusParts]) {
-            const fitted = truncateToWidth(part, width, dim('...'));
-            if (line && visibleWidth(line + separator + fitted) <= width) {
-              line += separator + fitted;
-            } else {
-              if (line) lines.push(line);
-              line = fitted;
-            }
+            splitWords(part).forEach((word, index) => {
+              const fitted = truncateToWidth(word, width, dim('...'));
+              const joined = line + (index === 0 ? separator : ' ') + fitted;
+              if (line && visibleWidth(joined) <= width) {
+                line = joined;
+              } else {
+                if (line) lines.push(line);
+                line = fitted;
+              }
+            });
           }
           lines.push(line);
           return lines;
